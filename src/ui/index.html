@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatSweep</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="../format.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../../assets/icon.svg" width="32" height="32" alt="">ChatSweep</div>
+    <div class="scan-state"><span id="status" role="status">검사 중</span>
+      <button id="refresh" class="secondary" disabled><span data-icon="refresh"></span>다시 검사</button>
+    </div>
+  </header>
+  <div class="activity" hidden><progress aria-label="진행률"></progress></div>
+  <main>
+    <div class="overview">
+      <section class="metric" aria-label="정리 가능 용량">
+        <span>정리 가능 용량</span>
+        <div id="total">—</div>
+      </section>
+      <div class="filters">
+        <label>보존 기간
+          <span class="select"><select id="days" disabled>
+            <option value="3">3일</option><option value="7">7일</option>
+            <option value="14" selected>14일</option><option value="30">30일</option>
+            <option value="60">60일</option><option value="90">90일</option>
+          </select><span data-icon="chevron"></span></span>
+        </label>
+        <label>최근 <input id="keep" aria-label="최근 대화 보존 개수" type="number" value="10" min="0" step="1" required disabled>개 항상 보존</label>
+      </div>
+    </div>
+    <div class="headings"><span>정리 항목</span><span>정리 가능 / 전체 용량</span></div>
+    <section id="categories" aria-label="정리 항목"></section>
+    <details class="databases" hidden>
+      <summary><span data-icon="database"></span>Codex 데이터베이스<span class="readonly"><span data-icon="lock"></span>읽기 전용</span><b id="databaseSize"></b><span data-icon="chevron"></span></summary>
+      <div id="databaseList"></div>
+    </details>
+  </main>
+  <footer>
+    <div class="selection"><span id="selectedCount">0개 선택</span><strong id="selectedSize">0 B</strong></div>
+    <button id="clean" disabled><span data-icon="sparkle"></span>정리</button>
+  </footer>
+  <dialog id="result">
+    <h2 id="resultTitle"></h2>
+    <strong id="resultSize"></strong>
+    <div id="failures"></div>
+    <form method="dialog"><button autofocus>확인</button></form>
+  </dialog>
+</body>
+</html>

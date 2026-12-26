@@ -1,0 +1,45 @@
+{
+  "name": "chatsweep",
+  "version": "1.0.0",
+  "description": "Review old Codex and Claude conversations and reclaim cache space.",
+  "author": "Bonnate",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "scan": "node src/cli.js scan",
+    "icon": "electron scripts/icon.js",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.bonnate.chatsweep",
+    "productName": "ChatSweep",
+    "files": ["src/**/*", "assets/icon.png", "assets/icon.svg"],
+    "icon": "assets/icon.png",
+    "win": {
+      "target": ["nsis", "portable"],
+      "signAndEditExecutable": true,
+      "signExts": []
+    },
+    "nsis": {
+      "artifactName": "ChatSweep-Setup-${version}-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "ChatSweep-Portable-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "identity": null,
+      "category": "public.app-category.utilities",
+      "artifactName": "ChatSweep-${version}-${arch}.${ext}"
+    }
+  }
+}

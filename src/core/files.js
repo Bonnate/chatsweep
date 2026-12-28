@@ -55,21 +55,26 @@ function blocked(file) {
 
 // Inspect one allowed subtree. An unsafe descendant taints its parent, so a
 // whole-directory trash operation can never include an excluded entry.
-function inspect(home, file, warn, includeChildren = false) {
-  function visit(target, info) {
-    if (!info || info.isSymbolicLink() || protectedName(path.basename(target))) return blocked(target)
+// "named" marks a tree whose file names an app generated, such as a chat stored as
+// <id>.db: names say nothing there, links still block. "session" is a Claude session
+// folder, where only tool results (mcp-…-blob.jpg) and helper logs are named that way.
+function inspect(home, file, warn, includeChildren = false, named = false) {
+  const generated = ['tool-results', 'subagents']
+  function visit(target, info, loose = named === true) {
+    if (!info || info.isSymbolicLink() || (!loose && protectedName(path.basename(target)))) return blocked(target)
     const stamp = [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':')
     if (info.isFile()) {
       if (info.nlink > 1) return blocked(target)
-      return { path: target, bytes: info.size, lastUsed: info.mtimeMs, stamp }
+      return { path: target, bytes: info.size, lastUsed: info.mtimeMs, stamp, named }
     }
     if (!info.isDirectory()) return blocked(target)
-    const node = { path: target, bytes: 0, lastUsed: 0, directory: true }
+    const node = { path: target, bytes: 0, lastUsed: 0, directory: true, named }
     const hash = createHash('sha256').update(stamp)
     if (includeChildren) node.children = []
     for (const name of fs.readdirSync(target).sort()) {
       const sub = path.join(target, name)
-      const child = protectedName(name) ? blocked(sub) : visit(sub, stat(sub))
+      const free = loose || (named === 'session' && target === file && generated.includes(name))
+      const child = !free && protectedName(name) ? blocked(sub) : visit(sub, stat(sub), free)
       if (child.blocked) node.blocked = true
       hash.update(JSON.stringify([name, child.stamp]))
       node.bytes += child.bytes
@@ -90,12 +95,12 @@ function inspect(home, file, warn, includeChildren = false) {
   }
 }
 
-function snapshot({ path, bytes, stamp, directory }) {
-  return { path, bytes, stamp, directory: !!directory }
+function snapshot({ path, bytes, stamp, directory, named }) {
+  return { path, bytes, stamp, directory: !!directory, named: named || false }
 }
 
 function unchanged(home, part) {
-  const live = inspect(home, part.path)
+  const live = inspect(home, part.path, undefined, false, part.named)
   return live && !live.blocked && live.stamp === part.stamp && live.bytes === part.bytes
 }
 

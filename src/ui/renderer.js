@@ -11,6 +11,10 @@ const icons = {
   partitionCache: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z',
   compact: 'M4 8h16M4 16h16M9 2l3 3 3-3M9 22l3-3 3 3',
   claude: 'M12 3a9 8 0 1 1-3.8 15.3L3 20l1.6-4.5A8 8 0 0 1 12 3Zm-4 7h8m-8 3h5',
+  helpers: 'M12 3v5m0 0H6v4m6-4h6v4M4 12h4v5H4zm12 0h4v5h-4zM10 12h4v5h-4zm2-4v4',
+  opencode: 'M4 4h16v16H4zM8 9l3 3-3 3m6 0h3',
+  opencodeOutput: 'M6 3h9l4 4v14H6zM9 11h7m-7 4h7',
+  antigravity: 'M12 3 4 20c4-6 12-6 16 0L12 3Z',
   extras: 'M8 3h8l4 4v10H8zm8 0v5h4m-8 4h4M4 7v14h12',
   claudeApp: 'M3 5h18v14H3zm0 4h18M7 7h.1m3 0h.1m-3 6h4m-4 3h7',
   codexApp: 'M3 5h18v14H3zm0 4h18M7 7h.1m3 0h.1m-3 6h4m-4 3h7',
@@ -19,7 +23,8 @@ const icons = {
   sparkle: 'M10 4c.6 6 2.5 8 8 9-5.5 1-7.4 3-8 9-.6-6-2.5-8-8-9 5.5-1 7.4-3 8-9Zm9-2v6m-3-3h6'
 }
 const names = { codex: 'Codex 대화', archived: 'Codex 보관 대화', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
-  claude: 'Claude Code 대화', extras: 'Claude Code 부가 기록', claudeApp: 'Claude 앱 캐시', codexApp: 'Codex 앱 캐시',
+  claude: 'Claude Code 대화', helpers: '열린 Claude 대화의 보조 작업', opencode: 'OpenCode 대화',
+  opencodeOutput: 'OpenCode 명령 출력', antigravity: 'Antigravity 대화', extras: 'Claude Code 부가 기록', claudeApp: 'Claude 앱 캐시', codexApp: 'Codex 앱 캐시',
   partitionCache: 'Codex 파티션 CacheStorage', compact: 'Codex DB 압축' }
 const number = n => n.toLocaleString('ko-KR')
 const date = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -77,6 +82,7 @@ function syncSelection() {
   let bytes = 0
   for (const group of plan.categories) {
     const card = document.getElementById(group.id)
+    if (!card) continue
     const box = card.querySelector('.row input')
     const eligible = group.items
     for (const item of group.items) {
@@ -162,7 +168,7 @@ function category(group) {
   })
   const toggle = el('button', 'toggle')
   toggle.disabled = !group.items.length
-  const symbol = el('span', 'symbol ' + (/claude|extras/.test(group.id) ? 'apricot' : 'blue'))
+  const symbol = el('span', 'symbol ' + (/^(?:claude|helpers|extras)/.test(group.id) ? 'apricot' : /^(?:opencode|antigravity)/.test(group.id) ? 'mint' : 'blue'))
   symbol.append(icon(group.id))
   toggle.append(symbol, el('span', 'name', group.label), el('span', 'count', number(group.items.length) + '개'))
   if (group.optIn) toggle.append(el('span', 'optional', '선택 사항'))
@@ -200,7 +206,7 @@ function category(group) {
 function render() {
   const [value, unit] = formatSize(plan.bytes).split(' ')
   $('#total').replaceChildren(el('strong', '', value), el('span', '', unit))
-  $('#categories').replaceChildren(...plan.categories.map(category))
+  $('#categories').replaceChildren(...plan.categories.filter(group => group.totalBytes || group.items.length).map(category))
   const total = plan.databases.reduce((n, db) => n + db.bytes, 0)
   $('.databases').hidden = !plan.databases.length
   $('#databaseSize').textContent = formatSize(total)
@@ -229,7 +235,7 @@ function working(active) {
   document.body.classList.toggle('busy', active)
   $('.activity').hidden = !active
   $('progress').removeAttribute('value')
-  for (const control of [$('#days'), $('#keep'), $('#refresh')]) control.disabled = active
+  for (const control of [$('#days'), $('#keep'), $('#keepOpen'), $('#permanent'), $('#refresh')]) control.disabled = active
   $('#categories').inert = active
   if (plan) syncSelection()
   else $('#clean').disabled = true
@@ -245,12 +251,27 @@ api.onProgress(progress => {
   }
 })
 
+function filters() {
+  return { days: Number($('#days').value), keep: Number($('#keep').value), keepOpen: $('#keepOpen').checked }
+}
+
+// Keep the retention choice for the next start. Direct deletion is chosen anew each time.
+function restoreFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('filters'))
+    if ([...$('#days').options].some(option => option.value === String(saved.days))) $('#days').value = saved.days
+    if (Number.isSafeInteger(saved.keep) && saved.keep >= 0) $('#keep').value = saved.keep
+    $('#keepOpen').checked = saved.keepOpen !== false
+  } catch { /* first start */ }
+}
+
 async function refresh() {
   if (busy || !$('#keep').reportValidity()) return
   working(true)
   setStatus('검사 중')
   try {
-    plan = await api.scan(Number($('#days').value), Number($('#keep').value))
+    plan = await api.scan(filters())
+    localStorage.setItem('filters', JSON.stringify(filters()))
     render()
     showStatus()
     document.querySelector('main').scrollTop = 0
@@ -270,14 +291,14 @@ async function refresh() {
 $('#clean').addEventListener('click', async () => {
   if (!plan || busy || !selected.size) return
   if (!$('#keep').reportValidity()) return
-  if (plan.days !== Number($('#days').value) || plan.keep !== Number($('#keep').value)) {
+  if (Object.entries(filters()).some(([key, value]) => plan[key] !== value)) {
     await refresh()
     return
   }
   working(true)
   let result
   try {
-    result = await api.clean([...selected], [...excludeImages])
+    result = await api.clean([...selected], [...excludeImages], $('#permanent').checked)
   } catch (error) {
     result = { count: 0, bytes: 0, failures: [{ title: '정리 중단', reason: error.message }] }
   } finally { working(false) }
@@ -302,9 +323,11 @@ function showStatus() {
 }
 $('#refresh').addEventListener('click', refresh)
 $('#days').addEventListener('change', refresh)
+$('#keepOpen').addEventListener('change', refresh)
 $('#keep').addEventListener('change', refresh)
 $('#keep').addEventListener('keydown', event => { if (event.key === 'Enter') event.target.blur() })
 $('#categories').replaceChildren(...Object.entries(names).map(([id, label]) => category({ id, label, items: [], bytes: 0, totalBytes: 0 })))
+restoreFilters()
 refresh().then(async () => {
   await document.fonts.ready
   requestAnimationFrame(() => requestAnimationFrame(() => api.ready()))

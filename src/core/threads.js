@@ -81,7 +81,7 @@ function threadPlan(ctx, data, historyUsed) {
       title: String(row.name || row.title || row.preview || '제목 없는 대화').replace(/\s+/g, ' ').trim().slice(0, 180),
       project: row.cwd || '', parts: main ? [main] : [],
       image: image?.directory && image.bytes && !image.blocked && image.lastUsed < ctx.cutoff ? snapshot(image) : undefined,
-      protected: !validId.test(uuid) || !main || !lastUsed || !!row.is_pinned || data.active.has(uuid) ||
+      protected: (ctx.keepOpen && row.source === 'vscode' && !row.archived) || !validId.test(uuid) || !main || !lastUsed || !!row.is_pinned || data.active.has(uuid) ||
         (older && ctx.writerBusy(ctx.home, uuid))
     }
     if (main) {

@@ -1,10 +1,7 @@
 const path = require('node:path')
-const { pathToFileURL } = require('node:url')
-const { checkedStat } = require('./files')
 const { runningApps } = require('./processes')
+const { databaseFile, openDatabase, supported } = require('./sqlite')
 
-let DatabaseSync
-try { ({ DatabaseSync } = require('node:sqlite')) } catch { /* Unavailable on older Electron builds. */ }
 const STATE = 'state_5.sqlite'
 const HISTORY = 'thread_history_1.sqlite'
 const allowed = [STATE, HISTORY]
@@ -15,27 +12,12 @@ const columns = 'id, rollout_path, history_mode, archived, archived_at, ' +
 function dbInfo(home, name) {
   if (!allowed.includes(name)) throw new Error('허용되지 않은 데이터베이스입니다.')
   const file = path.join(home, '.codex', name)
-  const info = checkedStat(home, file)
-  if (!info) return null
-  for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    const part = suffix ? checkedStat(home, file + suffix) : info
-    if (part && (!part.isFile() || part.nlink > 1)) throw new Error('데이터베이스 경로를 확인해 주세요.')
-  }
-  return { file, identity: info.dev + ':' + info.ino, bytes: info.size, lastUsed: info.mtimeMs }
+  return databaseFile(home, file)
 }
 
 function open(home, name, write = false) {
-  const info = dbInfo(home, name)
-  if (!DatabaseSync || !info) throw new Error('데이터베이스를 열 수 없습니다.')
-  const uri = pathToFileURL(info.file)
-  uri.search = write ? '?mode=rw' : '?mode=ro'
-  // The readOnly flag also enforces RO on Node releases that strip URL search.
-  const db = new DatabaseSync(uri, { readOnly: !write, allowExtension: false })
-  try {
-    if (!write) db.exec('PRAGMA query_only=ON')
-    db.exec('PRAGMA busy_timeout=1500; PRAGMA trusted_schema=OFF')
-    return db
-  } catch (error) { db.close(); throw error }
+  if (!dbInfo(home, name)) throw new Error('데이터베이스를 열 수 없습니다.')
+  return openDatabase(home, path.join(home, '.codex', name), write)
 }
 
 function read(home, name, visit) {
@@ -118,7 +100,7 @@ function databasePlan(ctx) {
       const info = dbInfo(ctx.home, name)
       if (!info) continue
       ctx.total('compact', info.bytes)
-      if (!DatabaseSync) continue
+      if (!supported) continue
       const stats = read(ctx.home, name, pageStats)
       if (name === HISTORY) historyUsed = stats.used
       if (!stats.incremental) continue
@@ -161,5 +143,5 @@ async function compactDatabase({ home, name, identity, getRunning = runningApps,
   } finally { db.close() }
 }
 
-module.exports = { STATE, HISTORY, supported: !!DatabaseSync, dbInfo, read, readThreads, hasThread,
+module.exports = { STATE, HISTORY, supported, dbInfo, read, readThreads, hasThread,
   assertDeletable, databasePlan, compactDatabase, pageStats }

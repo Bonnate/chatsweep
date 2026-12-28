@@ -4,11 +4,11 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const sessionPattern = new RegExp('^(' + UUID + ')\\.jsonl$', 'i')
 const rolloutPattern = new RegExp('^rollout-\\d{4}-\\d\\d-\\d\\dT[\\d.:Z+-]+-(' + UUID + ')(?:_' + UUID + ')*\\.jsonl(?:\\.zst)?$', 'i')
 
-function policy({ days = 14, keep = 10 } = {}) {
-  if (!DAYS.includes(days) || !Number.isSafeInteger(keep) || keep < 0) {
+function policy({ days = 7, keep = 3, keepOpen = true } = {}) {
+  if (!DAYS.includes(days) || !Number.isSafeInteger(keep) || keep < 0 || typeof keepOpen !== 'boolean') {
     throw new Error('보존 설정을 확인해 주세요.')
   }
-  return { days, keep }
+  return { days, keep, keepOpen }
 }
 
 // Both Codex locations share a single ranking. Keep ties at the cutoff.

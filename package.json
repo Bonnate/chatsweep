@@ -1,13 +1,14 @@
 {
   "name": "chatsweep",
-  "version": "1.0.0",
-  "description": "Review old Codex and Claude conversations and reclaim cache space.",
+  "version": "1.1.0",
+  "description": "Review old Codex, Claude, OpenCode and Antigravity conversations and reclaim cache space.",
   "author": "Bonnate",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "check:ui": "electron scripts/ui-check.js",
     "scan": "node src/cli.js scan",
     "icon": "electron scripts/icon.js",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",

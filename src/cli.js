@@ -4,7 +4,7 @@ const path = require('node:path')
 const { scan, sum } = require('./core/scan')
 const { executePlan } = require('./core/cleanup')
 const { inside, checkedStat } = require('./core/files')
-const { codexDelete } = require('./core/codex')
+const { codexRemover } = require('./core/codex')
 const { formatSize } = require('./format')
 
 function parseArgs(args) {
@@ -17,6 +17,7 @@ function parseArgs(args) {
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i]
     if (flag === '--json') json = true
+    else if (flag === '--include-open') options.keepOpen = false
     else if (flag === '--compact' && action === 'clean') optIns.push('compact')
     else if (flag === '--partition-cache' && action === 'clean') optIns.push('partitionCache')
     else if (flag === '--days' || flag === '--keep') {
@@ -38,7 +39,7 @@ function fixturePaths(trashDir, override = process.env.CHATSWEEP_HOME) {
   const root = path.resolve(override)
   const home = fs.realpathSync.native(root)
   if (fs.lstatSync(root).isSymbolicLink() || !fs.statSync(home).isDirectory()) throw new Error('Invalid fixture home')
-  const forbidden = realHomes.flatMap(dir => ['.codex', '.claude', 'AppData/Roaming/Claude',
+  const forbidden = realHomes.flatMap(dir => ['.codex', '.claude', '.gemini', '.local/share/opencode', 'AppData/Roaming/Claude',
     'AppData/Roaming/Codex', 'AppData/Local/Packages', 'Library/Application Support/Claude',
     'Library/Application Support/Codex'].map(name => path.join(dir, name)))
   function deny(dir) {
@@ -55,7 +56,7 @@ function fixturePaths(trashDir, override = process.env.CHATSWEEP_HOME) {
   }
   const canonical = path.resolve(fs.realpathSync.native(parent), path.relative(parent, trash))
   deny(canonical)
-  if (inside(canonical, home) || ['.codex', '.claude', 'AppData', 'Library'].some(name => inside(path.join(home, name), canonical))) {
+  if (inside(canonical, home) || ['.codex', '.claude', '.gemini', '.local', 'AppData', 'Library'].some(name => inside(path.join(home, name), canonical))) {
     throw new Error('Trash directory overlaps scan roots')
   }
   return { home, trash: canonical }
@@ -84,7 +85,7 @@ async function runCLI(args) {
   fs.mkdirSync(fixture.trash, { recursive: true })
   const userData = fs.mkdtempSync(path.join(fixture.trash, 'ChatSweep-'))
   const result = await executePlan(plan, {
-    userData, codexDelete,
+    userData, codexDelete: codexRemover(),
     ids: plan.categories.filter(c => !c.optIn || optIns.includes(c.id)).flatMap(c => c.items.map(i => i.id)),
     async trash(file) {
       const root = inside(userData, file) ? userData : fixture.home

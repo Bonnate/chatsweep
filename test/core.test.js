@@ -13,8 +13,8 @@ const { findCodex } = require('../src/core/codex')
 const { parseProcesses } = require('../src/core/processes')
 const { fixturePaths, parseArgs } = require('../src/cli')
 
-const idle = { codex: false, claude: false }
-const busy = { codex: true, claude: true }
+const idle = { codex: false, claude: false, opencode: false, antigravity: false }
+const busy = { codex: true, claude: true, opencode: false, antigravity: false }
 const group = (plan, id) => plan.categories.find(g => g.id === id)
 const entries = plan => plan.categories.flatMap(g => g.items)
 const targets = plan => entries(plan).flatMap(i => i.parts.map(p => p.path))
@@ -31,7 +31,7 @@ function setup(t) {
     else process.env.CHATSWEEP_HOME = previous
     f.dispose()
   })
-  f.scan = options => scan({ platform: 'win32', keep: 0, running: idle, ...options })
+  f.scan = options => scan({ platform: 'win32', days: 14, keep: 0, running: idle, ...options })
   f.run = (plan, overrides) => executePlan(plan, {
     trash: f.trash, userData: f.userData, getRunning: async () => idle,
     codexDelete: () => assert.fail('unexpected Codex call'), ...overrides
@@ -40,7 +40,7 @@ function setup(t) {
 }
 
 test('default and valid retention policies, invalid and unbounded inputs fail safely', () => {
-  assert.deepEqual(policy(), { days: 14, keep: 10 })
+  assert.deepEqual(policy(), { days: 7, keep: 3, keepOpen: true })
   for (const days of [3, 7, 14, 30, 60, 90]) assert.equal(policy({ days }).days, days)
   for (const value of [{ days: 1 }, { days: 14.5 }, { keep: -1 }, { keep: NaN }, { keep: 1.1 }]) assert.throws(() => policy(value))
   assert.throws(() => parseArgs(['scan', '--days', '']))

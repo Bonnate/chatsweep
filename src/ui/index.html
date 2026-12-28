@@ -26,18 +26,22 @@
       <div class="filters">
         <label>보존 기간
           <span class="select"><select id="days" disabled>
-            <option value="3">3일</option><option value="7">7일</option>
-            <option value="14" selected>14일</option><option value="30">30일</option>
+            <option value="3">3일</option><option value="7" selected>7일</option>
+            <option value="14">14일</option><option value="30">30일</option>
             <option value="60">60일</option><option value="90">90일</option>
           </select><span data-icon="chevron"></span></span>
         </label>
-        <label>최근 <input id="keep" aria-label="최근 대화 보존 개수" type="number" value="10" min="0" step="1" required disabled>개 항상 보존</label>
+        <label>최근 <input id="keep" aria-label="최근 대화 보존 개수" type="number" value="3" min="0" step="1" required disabled>개 항상 보존</label>
       </div>
+    </div>
+    <div class="options">
+      <label><input id="keepOpen" type="checkbox" checked disabled>앱 목록에 열려 있는 대화는 남기기</label>
+      <label><input id="permanent" type="checkbox">휴지통을 거치지 않고 바로 삭제</label>
     </div>
     <div class="headings"><span>정리 항목</span><span>정리 가능 / 전체 용량</span></div>
     <section id="categories" aria-label="정리 항목"></section>
     <details class="databases" hidden>
-      <summary><span data-icon="database"></span>Codex 데이터베이스<span class="readonly"><span data-icon="lock"></span>읽기 전용</span><b id="databaseSize"></b><span data-icon="chevron"></span></summary>
+      <summary><span data-icon="database"></span>데이터베이스<span class="readonly"><span data-icon="lock"></span>읽기 전용</span><b id="databaseSize"></b><span data-icon="chevron"></span></summary>
       <div id="databaseList"></div>
     </details>
   </main>

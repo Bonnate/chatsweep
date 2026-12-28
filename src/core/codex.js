@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
-const { execFile } = require('node:child_process')
+const { execFile, spawn } = require('node:child_process')
 const { promisify } = require('node:util')
 const { UUID } = require('./policy')
 const { checkedStat } = require('./files')
@@ -31,11 +31,8 @@ function findCodex(env = process.env, platform = process.platform) {
   throw new Error('Codex CLI를 찾을 수 없습니다.')
 }
 
-// Codex removal strategy. This is the only place that invokes the official
-// delete command. No direct edits to rollouts, the index or SQLite, even on
-// older CLI versions that reject --force.
-async function codexDelete(uuid, { home, rollout }) {
-  if (!new RegExp('^' + UUID + '$', 'i').test(uuid)) throw new Error('잘못된 대화 ID입니다.')
+// Refuse linked state files before handing the tree to an external program.
+function command(home, args) {
   const cli = findCodex()
   const codexHome = path.join(home, '.codex')
   const env = { ...process.env, CODEX_HOME: codexHome, HOME: home, USERPROFILE: home }
@@ -49,34 +46,101 @@ async function codexDelete(uuid, { home, rollout }) {
     env.APPDATA = path.join(home, 'AppData', 'Roaming')
     env.LOCALAPPDATA = path.join(home, 'AppData', 'Local')
   }
-  // Refuse linked state files before handing this tree to an external program.
   for (const entry of fs.readdirSync(codexHome, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) throw new Error('Codex 폴더에 연결된 경로가 있습니다.')
   }
-  if (!checkedStat(home, rollout)?.isFile()) throw new Error('대화 파일을 찾을 수 없습니다.')
-  let command = cli.file
-  let args = ['delete', '--force', uuid]
-  const options = { env, cwd: home, windowsHide: true, timeout: 60000, maxBuffer: 1024 * 1024 }
+  const options = { env, cwd: home, windowsHide: true }
   if (cli.type === 'node') {
-    command = process.execPath
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
-    args.unshift(cli.file)
-  } else if (cli.type === 'cmd') {
-    // Only a validated UUID and an absolute, shell-safe path reach cmd.exe.
-    if (/[&|<>^%!"\r\n]/.test(command)) throw new Error('Codex CLI 경로를 확인해 주세요.')
+    return { file: process.execPath, args: [cli.file, ...args], options }
+  }
+  if (cli.type === 'cmd') {
+    // Only fixed words, a validated UUID and an absolute, shell-safe path reach cmd.exe.
+    if (/[&|<>^%!"\r\n]/.test(cli.file)) throw new Error('Codex CLI 경로를 확인해 주세요.')
     options.windowsVerbatimArguments = true
-    args = ['/d', '/s', '/c', '""' + command + '" ' + args.join(' ') + '"']
-    command = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
+    return { file: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'),
+      args: ['/d', '/s', '/c', '""' + cli.file + '" ' + args.join(' ') + '"'], options }
   }
-  try {
-    const { stderr } = await run(command, args, options)
-    return { exitCode: 0, stderr }
-  } catch (error) {
-    const failure = new Error('Codex CLI 삭제 실패 (' + (error.killed ? '시간 초과' : error.code || '오류') + ')')
-    failure.exitCode = error.code ?? null
-    failure.stderr = error.stderr || ''
-    throw failure
-  }
+  return { file: cli.file, args, options }
 }
 
-module.exports = { findCodex, codexDelete }
+function failed(reason, exitCode = null, stderr = '') {
+  return Object.assign(new Error('Codex CLI 삭제 실패 (' + reason + ')'), { exitCode, stderr })
+}
+
+// One "codex app-server" takes every delete request of a clean-up. Starting the
+// CLI again for each chat costs over a second. Resolves to null on versions
+// without it, so the caller can use "codex delete".
+function startServer(home) {
+  return new Promise(resolve => {
+    let child
+    try {
+      const run = command(home, ['app-server'])
+      child = spawn(run.file, run.args, { ...run.options, stdio: ['pipe', 'pipe', 'ignore'] })
+    } catch { resolve(null); return }
+    const waiting = new Map()
+    let next = 0
+    let text = ''
+    const end = () => {
+      for (const { reject } of waiting.values()) reject(failed('연결 종료'))
+      waiting.clear()
+      resolve(null)
+    }
+    child.on('error', end)
+    child.on('exit', end)
+    child.stdin.on('error', () => {})
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', chunk => {
+      const lines = (text + chunk).split('\n')
+      text = lines.pop()
+      for (const line of lines) {
+        let message
+        try { message = JSON.parse(line) } catch { continue }
+        const request = !message.method && waiting.get(message.id)
+        if (!request) continue
+        waiting.delete(message.id)
+        if (message.error) request.reject(failed(String(message.error.message || '오류').slice(0, 200)))
+        else request.resolve(message.result)
+      }
+    })
+    const call = (method, params) => new Promise((done, reject) => {
+      const id = ++next
+      const timer = setTimeout(() => { waiting.delete(id); reject(failed('시간 초과')) }, 60000)
+      waiting.set(id, { resolve: v => { clearTimeout(timer); done(v) }, reject: e => { clearTimeout(timer); reject(e) } })
+      child.stdin.write(JSON.stringify({ id, method, params }) + '\n')
+    })
+    const close = () => { child.stdin.end(); setTimeout(() => child.kill(), 5000).unref() }
+    call('initialize', { clientInfo: { name: 'chatsweep', version: require('../../package.json').version } }).then(() => {
+      child.stdin.write('{"method":"initialized"}\n')
+      resolve({ remove: threadId => call('thread/delete', { threadId }), close })
+    }, () => { close(); resolve(null) })
+  })
+}
+
+// Codex removal strategy. This is the only place that asks Codex to delete a
+// chat. No direct edits to rollouts, the index or SQLite, even on older CLI
+// versions that reject --force.
+function codexRemover() {
+  let server
+  async function remove(uuid, { home, rollout }) {
+    if (!new RegExp('^' + UUID + '$', 'i').test(uuid)) throw new Error('잘못된 대화 ID입니다.')
+    if (!checkedStat(home, rollout)?.isFile()) throw new Error('대화 파일을 찾을 수 없습니다.')
+    server ||= startServer(home)
+    const live = await server
+    if (live) {
+      await live.remove(uuid)
+      return { exitCode: 0, stderr: '' }
+    }
+    const { file, args, options } = command(home, ['delete', '--force', uuid])
+    try {
+      const { stderr } = await run(file, args, { ...options, timeout: 60000, maxBuffer: 1024 * 1024 })
+      return { exitCode: 0, stderr }
+    } catch (error) {
+      throw failed(error.killed ? '시간 초과' : error.code || '오류', error.code, error.stderr)
+    }
+  }
+  remove.close = async () => { (await server)?.close(); server = undefined }
+  return remove
+}
+
+module.exports = { findCodex, codexRemover }

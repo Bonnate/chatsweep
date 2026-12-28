@@ -12,7 +12,9 @@ function parseProcesses(output, platform) {
   return {
     claude: names.some(n => /^claude(?: helper.*|\.exe)?$/i.test(n)),
     codex: names.some(n => /^(?:codex|chatgpt)(?: helper.*|\.exe)?$/i.test(n) || /^codex-.*(?:\.exe)?$/i.test(n))
-      || /[\\/]Codex\.app[\\/]/i.test(output)
+      || /[\\/]Codex\.app[\\/]/i.test(output),
+    opencode: names.some(n => /^opencode(?: helper.*|\.exe)?$/i.test(n)),
+    antigravity: names.some(n => /^antigravity(?: helper.*|\.exe)?$/i.test(n))
   }
 }
 
@@ -28,7 +30,7 @@ async function runningApps() {
     return parseProcesses(stdout, process.platform)
   } catch {
     // Never infer "closed" from a failed query.
-    return { claude: true, codex: true }
+    return { claude: true, codex: true, opencode: true, antigravity: true }
   }
 }
 

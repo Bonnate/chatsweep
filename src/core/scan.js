@@ -1,16 +1,20 @@
 const path = require('node:path')
 const os = require('node:os')
 const { DAY, policy, sessionPattern, rolloutPattern, eligibleChats } = require('./policy')
-const { children, inspect, snapshot, digest } = require('./files')
+const { children, inspect, snapshot, digest, oldParts } = require('./files')
 const { runningApps } = require('./processes')
 const { readMessages, readIndex, decodeProject } = require('./messages')
 const { desktopCaches, codexCaches, extras } = require('./discovery')
 const { writerBusy } = require('./locks')
 const { indexedThreads } = require('./threads')
+const { claudeOpen } = require('./open-chats')
+const { openCodeChats } = require('./opencode')
+const { antigravityChats } = require('./antigravity')
 
 const labels = {
   codex: 'Codex 대화', archived: 'Codex 보관 대화', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
-  claude: 'Claude Code 대화', extras: 'Claude Code 부가 기록',
+  claude: 'Claude Code 대화', helpers: '열린 Claude 대화의 보조 작업', extras: 'Claude Code 부가 기록',
+  opencode: 'OpenCode 대화', opencodeOutput: 'OpenCode 명령 출력', antigravity: 'Antigravity 대화',
   claudeApp: 'Claude 앱 캐시', codexApp: 'Codex 앱 캐시', partitionCache: 'Codex 파티션 CacheStorage',
   compact: 'Codex DB 압축'
 }
@@ -93,11 +97,12 @@ function *subagentFiles(node) {
 async function claudeChats(ctx) {
   const { home, warn } = ctx
   const base = path.join(home, '.claude')
+  const listed = claudeOpen(ctx)
   const projects = path.join(base, 'projects')
   const todos = new Map()
   const sessionIds = new Set()
   const entries = []
-  let complete = true
+  let complete = listed.complete
   const incomplete = (file, error) => { complete = false; warn(file, error) }
   for (const item of children(home, path.join(base, 'todos'), incomplete)) {
     const id = item.name.slice(0, 36).toLowerCase()
@@ -120,7 +125,7 @@ async function claudeChats(ctx) {
       const file = path.join(dir, session.name)
       const main = inspect(home, file, warn)
       if (!main || main.blocked || main.directory) continue
-      const folder = inspect(home, path.join(dir, id), warn, true)
+      const folder = inspect(home, path.join(dir, id), warn, true, 'session')
       const dirs = [folder, inspect(home, path.join(base, 'file-history', id), warn),
         inspect(home, path.join(base, 'session-env', id), warn)].filter(Boolean)
       const files = [inspect(home, path.join(base, 'debug', id + '.txt'), warn),
@@ -128,9 +133,16 @@ async function claudeChats(ctx) {
       const parts = [main, ...dirs, ...files]
       ctx.total('claude', sum(parts))
       const entry = { uuid, parts, lastUsed: Math.max(...parts.map(p => p.lastUsed)),
-        protected: parts.some(p => p.blocked) || dirs.some(p => !p.directory) || files.some(p => p.directory),
+        protected: listed.running.has(uuid) || (ctx.keepOpen && listed.open.has(uuid)) || parts.some(p => p.blocked) || dirs.some(p => !p.directory) || files.some(p => p.directory),
         project: decodeProject(project.name) }
-      await metadata(ctx, entry, 'claude', file)
+      if (ctx.keepOpen && listed.open.has(uuid)) {
+        // The chat itself stays. Finished helper logs are only a copy of work it already reports.
+        const logs = inspect(home, path.join(dir, id, 'subagents'), warn, true, true)
+        ctx.total('helpers', logs?.bytes || 0)
+        const old = oldParts(logs, ctx.cutoff)
+        if (old.length) ctx.add('helpers', { title: listed.open.get(uuid) || '제목 없는 대화', project: entry.project,
+          lastUsed: Math.max(...old.map(p => p.lastUsed)), parts: old })
+      } else if (!entry.protected) await metadata(ctx, entry, 'claude', file)
       if (folder && !entry.protected && entry.lastUsed < ctx.cutoff) {
         for (const sub of subagentFiles(folder)) await metadata(ctx, entry, 'claude', sub)
       }
@@ -144,7 +156,7 @@ async function claudeChats(ctx) {
 }
 
 async function scan(options = {}) {
-  const { days, keep } = policy(options)
+  const { days, keep, keepOpen } = policy(options)
   const home = path.resolve(options.home || process.env.CHATSWEEP_HOME || os.homedir())
   const platform = options.platform || process.platform
   const running = options.running || await runningApps()
@@ -159,7 +171,7 @@ async function scan(options = {}) {
   let inspected = 0
   let lastReport = 0
   const ctx = {
-    home, platform, running, keep, cutoff: now - days * DAY, databases, writerBusy: options.writerBusy || writerBusy,
+    home, platform, running, keep, keepOpen, cutoff: now - days * DAY, databases, writerBusy: options.writerBusy || writerBusy,
     stats: { approximate: false, threads: 0, olderCount: 0, olderBytes: 0, olderRollouts: 0,
       olderImages: 0, unresolved: 0, freePagesBytes: 0, rollouts: [] },
     progress(stage, force = false, next = true) {
@@ -172,16 +184,17 @@ async function scan(options = {}) {
     warn(file, error) {
       warnings.push({ file: path.relative(home, file), reason: error.code || error.message })
     },
+    block(category) { groups[category].blocked = true },
     total(category, bytes) {
       groups[category].totalBytes += bytes
     },
     add(category, fields) {
       const { title, project = '', lastUsed, uuid, owner, method = 'trash', image, descendants,
-        orphan, dbEstimateBytes, rolloutPath } = fields
+        orphan, dbEstimateBytes, rolloutPath, sessions, table, index } = fields
       const parts = fields.parts.map(snapshot)
       const id = digest([category, ...parts.map(p => p.path)].join('\0'))
       const item = { id, title, project, lastUsed, uuid, owner, method, parts, image, descendants, orphan,
-        dbEstimateBytes, rolloutPath, optIn: groups[category].optIn, bytes: fields.bytes ?? (sum(parts) + (image?.bytes || 0)) }
+        dbEstimateBytes, rolloutPath, sessions, table, index, optIn: groups[category].optIn, bytes: fields.bytes ?? (sum(parts) + (image?.bytes || 0)) }
       groups[category].items.push(item)
       groups[category].bytes += item.bytes
       return item
@@ -191,12 +204,16 @@ async function scan(options = {}) {
   await codexChats(ctx)
   ctx.progress('Claude Code 대화', true)
   await claudeChats(ctx)
+  ctx.progress('OpenCode 대화', true)
+  openCodeChats(ctx)
+  ctx.progress('Antigravity 대화', true)
+  antigravityChats(ctx)
   ctx.progress('Codex 캐시', true)
   codexCaches(ctx)
   ctx.progress('앱 캐시', true)
   desktopCaches(ctx)
   for (const group of categories) group.items.sort((a, b) => a.lastUsed - b.lastUsed)
-  return { home, platform, days, keep, scannedAt: now, running, categories, databases, warnings, codex: ctx.stats,
+  return { home, platform, days, keep, keepOpen, scannedAt: now, running, categories, databases, warnings, codex: ctx.stats,
     bytes: sum(categories), count: categories.reduce((n, c) => n + c.items.length, 0) }
 }
 

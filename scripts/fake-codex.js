@@ -34,6 +34,7 @@ function command(id) {
 
 function remove(id) {
   const db = new DatabaseSync(path.join(home, 'state_5.sqlite'))
+  db.exec('PRAGMA busy_timeout=5000')
   try {
     const row = db.prepare('SELECT rollout_path FROM threads WHERE id=?').get(id)
     let file = row.rollout_path.replace(/^\\\\\?\\/, '')

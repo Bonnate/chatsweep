@@ -300,6 +300,7 @@ test('one Codex process takes every delete request, and a refused one is reporte
     return remove(id, context)
   }, { close: remove.close }) })
   const calls = fs.readFileSync(f.file('.codex/server-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(result.failures.map(e => e.reason).length, 1, JSON.stringify(result.failures))
   assert.equal(result.count, 5)
   assert.match(result.failures[0].reason, /Codex CLI 삭제 실패/)
   assert.equal(new Set(calls.map(c => c[0])).size, 1)

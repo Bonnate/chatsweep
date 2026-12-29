@@ -5,6 +5,11 @@ const { execFile, spawn } = require('node:child_process')
 const { promisify } = require('node:util')
 const { UUID } = require('./policy')
 const { checkedStat } = require('./files')
+const { hasThread } = require('./database')
+
+// Codex waits for its database while another Codex process (an image generation, a
+// running chat) writes to it, so one delete can take minutes on a busy profile.
+const DELETE_TIMEOUT = 5 * 60 * 1000
 const run = promisify(execFile)
 
 function executable(file) {
@@ -105,11 +110,16 @@ function startServer(home) {
     })
     const call = (method, params) => new Promise((done, reject) => {
       const id = ++next
-      const timer = setTimeout(() => { waiting.delete(id); reject(failed('시간 초과')) }, 60000)
+      const timer = setTimeout(() => { waiting.delete(id); reject(failed('시간 초과')) }, DELETE_TIMEOUT)
       waiting.set(id, { resolve: v => { clearTimeout(timer); done(v) }, reject: e => { clearTimeout(timer); reject(e) } })
       child.stdin.write(JSON.stringify({ id, method, params }) + '\n')
     })
-    const close = () => { child.stdin.end(); setTimeout(() => child.kill(), 5000).unref() }
+    // Never cut a delete short: Codex removes the rollout and the rows in steps.
+    const close = async () => {
+      for (const end = Date.now() + DELETE_TIMEOUT; waiting.size && Date.now() < end;) await new Promise(r => setTimeout(r, 200))
+      child.stdin.end()
+      setTimeout(() => child.kill(), 5000).unref()
+    }
     call('initialize', { clientInfo: { name: 'chatsweep', version: require('../../package.json').version } }).then(() => {
       child.stdin.write('{"method":"initialized"}\n')
       resolve({ remove: threadId => call('thread/delete', { threadId }), close })
@@ -127,19 +137,29 @@ function codexRemover() {
     if (!checkedStat(home, rollout)?.isFile()) throw new Error('대화 파일을 찾을 수 없습니다.')
     server ||= startServer(home)
     const live = await server
-    if (live) {
-      await live.remove(uuid)
-      return { exitCode: 0, stderr: '' }
-    }
-    const { file, args, options } = command(home, ['delete', '--force', uuid])
     try {
-      const { stderr } = await run(file, args, { ...options, timeout: 60000, maxBuffer: 1024 * 1024 })
-      return { exitCode: 0, stderr }
+      if (live) {
+        await live.remove(uuid)
+        return { exitCode: 0, stderr: '' }
+      }
+      const { file, args, options } = command(home, ['delete', '--force', uuid])
+      try {
+        const { stderr } = await run(file, args, { ...options, timeout: DELETE_TIMEOUT, maxBuffer: 1024 * 1024 })
+        return { exitCode: 0, stderr }
+      } catch (error) {
+        throw failed(error.killed ? '시간 초과' : error.code || '오류', error.code, error.stderr)
+      }
     } catch (error) {
-      throw failed(error.killed ? '시간 초과' : error.code || '오류', error.code, error.stderr)
+      // A slow delete may still land: count it once the row and the file are both gone.
+      // A refusal from Codex is final and needs no waiting.
+      if (!/시간 초과|연결 종료/.test(error.message)) throw error
+      for (const end = Date.now() + 30000; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) {
+        if (!hasThread(home, uuid) && !checkedStat(home, rollout)) return { exitCode: 0, stderr: '', late: true }
+      }
+      throw error
     }
   }
-  remove.close = async () => { (await server)?.close(); server = undefined }
+  remove.close = async () => { await (await server)?.close(); server = undefined }
   return remove
 }
 

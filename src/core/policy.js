@@ -1,5 +1,7 @@
 const DAYS = [3, 7, 14, 30, 60, 90]
 const DAY = 86_400_000
+// Finished one-off Codex runs whose temporary folder is gone (image generation and other scripts).
+const SCRATCH_DAYS = 1
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const sessionPattern = new RegExp('^(' + UUID + ')\\.jsonl$', 'i')
 const rolloutPattern = new RegExp('^rollout-\\d{4}-\\d\\d-\\d\\dT[\\d.:Z+-]+-(' + UUID + ')(?:_' + UUID + ')*\\.jsonl(?:\\.zst)?$', 'i')
@@ -31,4 +33,4 @@ function protectedName(name) {
     /^(?:\.env(?:\..*)?|\.sandbox.*|\.tmp|worktrees|packages|attachments|visualizations|browser|profiles?|webstorage|preferences|local state)$/i.test(name)
 }
 
-module.exports = { DAYS, DAY, policy, eligibleChats, protectedName, sessionPattern, rolloutPattern, UUID }
+module.exports = { DAYS, DAY, SCRATCH_DAYS, policy, eligibleChats, protectedName, sessionPattern, rolloutPattern, UUID }

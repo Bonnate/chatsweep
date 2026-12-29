@@ -3,7 +3,7 @@ const path = require('node:path')
 const { scan, sum } = require('./scan')
 const { runningApps } = require('./processes')
 const { unchanged, checkedStat } = require('./files')
-const { DAY } = require('./policy')
+const { DAY, SCRATCH_DAYS } = require('./policy')
 const { hasThread, assertDeletable, compactDatabase, dbInfo } = require('./database')
 const { writerBusy } = require('./locks')
 const { resolveRollout } = require('./threads')
@@ -103,7 +103,7 @@ async function executePlan(plan, options) {
             JSON.stringify(verified.descendants) !== JSON.stringify(item.descendants) ||
             JSON.stringify(verified.image) !== JSON.stringify(item.image) || verified.orphan !== item.orphan ||
             verified.rolloutPath !== item.rolloutPath || JSON.stringify(verified.sessions) !== JSON.stringify(item.sessions) ||
-            verified.method !== item.method || verified.owner !== item.owner || verified.uuid !== item.uuid) {
+            verified.method !== item.method || verified.scratch !== item.scratch || verified.owner !== item.owner || verified.uuid !== item.uuid) {
           throw new Error('보존 대상이거나 검사 후 변경되었습니다.')
         }
         const [primary] = item.parts
@@ -121,7 +121,7 @@ async function executePlan(plan, options) {
           if (!permanent) await backupRollout(primary, options, log)
           assertUnchanged(home, primary)
           if (resolveRollout(home, item.rolloutPath)?.path !== primary.path) throw new Error('대화 파일 경로가 변경되었습니다.')
-          assertDeletable(home, item, Date.now() - days * DAY, keep)
+          assertDeletable(home, item, Date.now() - (item.scratch ? SCRATCH_DAYS : days) * DAY, item.scratch ? 0 : keep)
           if (lockHeld(home, item.uuid)) throw new Error('사용 중인 대화입니다.')
           let cli
           try {

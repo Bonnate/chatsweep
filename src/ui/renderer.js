@@ -6,6 +6,7 @@ const icons = {
   chevron: 'm6 9 6 6 6-6',
   codex: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Zm2 5 2.5 2L7 13m6 0h4',
   archived: 'M3 4h18v4H3zm2 4v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8m-9 4h4',
+  scratch: 'M6 3h12M6 21h12M7 3c0 6 10 6 10 9s-10 3-10 9M17 3c0 6-10 6-10 9s10 3 10 9',
   codexCache: 'm12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5',
   images: 'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h.1',
   partitionCache: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z',
@@ -22,7 +23,7 @@ const icons = {
   lock: 'M6 10h12a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1Zm2 0V7a4 4 0 1 1 8 0v3m-4 4v2',
   sparkle: 'M10 4c.6 6 2.5 8 8 9-5.5 1-7.4 3-8 9-.6-6-2.5-8-8-9 5.5-1 7.4-3 8-9Zm9-2v6m-3-3h6'
 }
-const names = { codex: 'Codex 대화', archived: 'Codex 보관 대화', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
+const names = { codex: 'Codex 대화', archived: 'Codex 보관 대화', scratch: 'Codex 임시 작업 기록', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
   claude: 'Claude Code 대화', helpers: '열린 Claude 대화의 보조 작업', opencode: 'OpenCode 대화',
   opencodeOutput: 'OpenCode 명령 출력', antigravity: 'Antigravity 대화', extras: 'Claude Code 부가 기록', claudeApp: 'Claude 앱 캐시', codexApp: 'Codex 앱 캐시',
   partitionCache: 'Codex 파티션 CacheStorage', compact: 'Codex DB 압축' }
@@ -172,7 +173,7 @@ function category(group) {
   symbol.append(icon(group.id))
   toggle.append(symbol, el('span', 'name', group.label), el('span', 'count', number(group.items.length) + '개'))
   if (group.optIn) toggle.append(el('span', 'optional', '선택 사항'))
-  if (plan?.approximate && ['codex', 'archived'].includes(group.id)) toggle.append(el('span', 'optional', '추정 · 읽기 전용'))
+  if (plan?.approximate && ['codex', 'archived', 'scratch'].includes(group.id)) toggle.append(el('span', 'optional', '추정 · 읽기 전용'))
   toggle.append(el('span', 'spacer'))
   if (group.blocked) {
     const tag = el('span', 'blocked', '앱 종료 필요')

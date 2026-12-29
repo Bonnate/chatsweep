@@ -39,7 +39,7 @@ function makeState(f, { freePages = false, incremental = true } = {}) {
   function thread(n, options = {}) {
     const { fileId = n, age = 40, archived = false, zst = false, pinned = false, prefix = false,
       multi = false, name = '', title = 'Thread ' + n, preview = '', updated = age, recency = age,
-      fileAge = age, text = 'fixture', storedPath, secondsOnly = false } = options
+      fileAge = age, text = 'fixture', storedPath, secondsOnly = false, source = 'cli', cwd = '/Users/kim/code' } = options
     const id = uuid(n)
     let relative = rollout(fileId, archived)
     if (multi) relative = relative.replace('.jsonl', '_' + uuid(n + 1000) + '.jsonl')
@@ -50,7 +50,7 @@ function makeState(f, { freePages = false, incremental = true } = {}) {
     state(db => db.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, stored, 'paginated',
       +archived, archived ? updatedMs : null, null, Math.floor(updatedMs / 1000),
       secondsOnly ? null : updatedMs, Math.floor(updatedMs / 1000), f.ago(recency).getTime(),
-      'cli', '/Users/kim/code', name, title, preview, +pinned))
+      source, cwd, name, title, preview, +pinned))
     return { id, file, stored }
   }
   function edge(parent, child) {

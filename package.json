@@ -1,6 +1,6 @@
 {
   "name": "chatsweep",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Review old Codex, Claude, OpenCode and Antigravity conversations and reclaim cache space.",
   "author": "Bonnate",
   "private": true,
@@ -21,10 +21,17 @@
   "build": {
     "appId": "com.bonnate.chatsweep",
     "productName": "ChatSweep",
-    "files": ["src/**/*", "assets/icon.png", "assets/icon.svg"],
+    "files": [
+      "src/**/*",
+      "assets/icon.png",
+      "assets/icon.svg"
+    ],
     "icon": "assets/icon.png",
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "signAndEditExecutable": true,
       "signExts": []
     },
@@ -37,7 +44,10 @@
       "artifactName": "ChatSweep-Portable-${version}-${arch}.${ext}"
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "identity": null,
       "category": "public.app-category.utilities",
       "artifactName": "ChatSweep-${version}-${arch}.${ext}"

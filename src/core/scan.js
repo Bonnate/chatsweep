@@ -12,7 +12,7 @@ const { openCodeChats } = require('./opencode')
 const { antigravityChats } = require('./antigravity')
 
 const labels = {
-  codex: 'Codex 대화', archived: 'Codex 보관 대화', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
+  codex: 'Codex 대화', archived: 'Codex 보관 대화', scratch: 'Codex 임시 작업 기록', images: 'Codex 생성 이미지', codexCache: 'Codex 캐시',
   claude: 'Claude Code 대화', helpers: '열린 Claude 대화의 보조 작업', extras: 'Claude Code 부가 기록',
   opencode: 'OpenCode 대화', opencodeOutput: 'OpenCode 명령 출력', antigravity: 'Antigravity 대화',
   claudeApp: 'Claude 앱 캐시', codexApp: 'Codex 앱 캐시', partitionCache: 'Codex 파티션 CacheStorage',
@@ -171,7 +171,7 @@ async function scan(options = {}) {
   let inspected = 0
   let lastReport = 0
   const ctx = {
-    home, platform, running, keep, keepOpen, cutoff: now - days * DAY, databases, writerBusy: options.writerBusy || writerBusy,
+    home, platform, running, keep, keepOpen, now, cutoff: now - days * DAY, databases, writerBusy: options.writerBusy || writerBusy,
     stats: { approximate: false, threads: 0, olderCount: 0, olderBytes: 0, olderRollouts: 0,
       olderImages: 0, unresolved: 0, freePagesBytes: 0, rollouts: [] },
     progress(stage, force = false, next = true) {
@@ -190,11 +190,11 @@ async function scan(options = {}) {
     },
     add(category, fields) {
       const { title, project = '', lastUsed, uuid, owner, method = 'trash', image, descendants,
-        orphan, dbEstimateBytes, rolloutPath, sessions, table, index } = fields
+        orphan, dbEstimateBytes, rolloutPath, sessions, table, index, scratch } = fields
       const parts = fields.parts.map(snapshot)
       const id = digest([category, ...parts.map(p => p.path)].join('\0'))
       const item = { id, title, project, lastUsed, uuid, owner, method, parts, image, descendants, orphan,
-        dbEstimateBytes, rolloutPath, sessions, table, index, optIn: groups[category].optIn, bytes: fields.bytes ?? (sum(parts) + (image?.bytes || 0)) }
+        dbEstimateBytes, rolloutPath, sessions, table, index, scratch, optIn: groups[category].optIn, bytes: fields.bytes ?? (sum(parts) + (image?.bytes || 0)) }
       groups[category].items.push(item)
       groups[category].bytes += item.bytes
       return item

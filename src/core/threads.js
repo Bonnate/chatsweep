@@ -1,6 +1,8 @@
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { inspect, children, snapshot, inside } = require('./files')
-const { eligibleChats, UUID, rolloutPattern } = require('./policy')
+const { eligibleChats, UUID, rolloutPattern, DAY, SCRATCH_DAYS } = require('./policy')
 const { dbInfo, databasePlan, readThreads, STATE, supported } = require('./database')
 const { writerBusy } = require('./locks')
 
@@ -22,6 +24,25 @@ function resolveRollout(home, value, warn) {
   const files = [plain, plain + '.zst'].map(f => inspect(home, f, warn)).filter(Boolean)
   // Refuse an ambiguous second copy, or a link masquerading as one.
   return files.length === 1 && !files[0].blocked && !files[0].directory ? files[0] : null
+}
+
+// A finished one-off run: started by "codex exec" in a temporary folder that no longer
+// exists. Nobody reopens these (image generation leaves one per picture), so they get a
+// short retention of their own instead of crowding out real chats in the newest-N ranking.
+function tempRoots(home, platform) {
+  const roots = [os.tmpdir()]
+  if (platform === 'win32') roots.push(path.join(home, 'AppData', 'Local', 'Temp'))
+  else roots.push('/tmp', '/private/tmp', '/var/folders', '/private/var/folders')
+  return roots.map(r => path.resolve(r))
+}
+
+function isScratch(row, roots, linked) {
+  if (row.source !== 'exec' || row.archived || linked.has(String(row.id).toLowerCase())) return false
+  const dir = typeof row.cwd === 'string' ? row.cwd.replace(/^\\\\\?\\/, '') : ''
+  if (!dir || !path.isAbsolute(dir)) return false
+  const target = path.resolve(dir)
+  if (!roots.some(root => target !== root && inside(root, target))) return false
+  try { fs.lstatSync(target); return false } catch (error) { return error.code === 'ENOENT' }
 }
 
 function descendantsFor(entries, edges) {
@@ -54,13 +75,18 @@ function descendantsFor(entries, edges) {
 function threadPlan(ctx, data, historyUsed) {
   const base = path.join(ctx.home, '.codex')
   const ids = new Set(data.rows.map(r => String(r.id).toLowerCase()))
+  const roots = tempRoots(ctx.home, ctx.platform)
+  const linked = new Set(data.edges.flatMap(e => [String(e.parent_thread_id).toLowerCase(), String(e.child_thread_id).toLowerCase()]))
+  const scratchCutoff = (ctx.now ?? Date.now()) - SCRATCH_DAYS * DAY
   const targets = new Map()
   const entries = []
   let totalRollouts = 0
   for (const row of data.rows) {
     const uuid = row.id
-    const category = row.archived ? 'archived' : 'codex'
-    ctx.progress(row.archived ? 'Codex 보관 대화' : 'Codex 대화')
+    const scratch = isScratch(row, roots, linked)
+    const category = scratch ? 'scratch' : row.archived ? 'archived' : 'codex'
+    const cutoff = scratch ? scratchCutoff : ctx.cutoff
+    ctx.progress(scratch ? 'Codex 임시 작업 기록' : row.archived ? 'Codex 보관 대화' : 'Codex 대화')
     const lastUsed = Math.max(row.recency_at_ms || 0, row.updated_ms || 0)
     const main = resolveRollout(ctx.home, row.rollout_path, ctx.warn)
     const image = validId.test(uuid) ? inspect(ctx.home, path.join(base, 'generated_images', uuid), ctx.warn) : null
@@ -69,7 +95,7 @@ function threadPlan(ctx, data, historyUsed) {
     ctx.total(category, bytes)
     totalRollouts += main?.bytes || 0
     ctx.stats.threads++
-    const older = lastUsed > 0 && lastUsed < ctx.cutoff
+    const older = lastUsed > 0 && lastUsed < cutoff
     if (older) {
       ctx.stats.olderCount++
       ctx.stats.olderBytes += bytes
@@ -77,10 +103,10 @@ function threadPlan(ctx, data, historyUsed) {
       ctx.stats.olderImages += imageBytes
     }
     const entry = {
-      category, uuid, lastUsed, method: 'codex', rolloutPath: row.rollout_path,
+      category, uuid, lastUsed, method: 'codex', rolloutPath: row.rollout_path, scratch: scratch || undefined,
       title: String(row.name || row.title || row.preview || '제목 없는 대화').replace(/\s+/g, ' ').trim().slice(0, 180),
       project: row.cwd || '', parts: main ? [main] : [],
-      image: image?.directory && image.bytes && !image.blocked && image.lastUsed < ctx.cutoff ? snapshot(image) : undefined,
+      image: image?.directory && image.bytes && !image.blocked && image.lastUsed < cutoff ? snapshot(image) : undefined,
       protected: (ctx.keepOpen && row.source === 'vscode' && !row.archived) || !validId.test(uuid) || !main || !lastUsed || !!row.is_pinned || data.active.has(uuid) ||
         (older && ctx.writerBusy(ctx.home, uuid))
     }
@@ -91,7 +117,10 @@ function threadPlan(ctx, data, historyUsed) {
     } else ctx.stats.unresolved++
     entries.push(entry)
   }
-  for (const entry of descendantsFor(eligibleChats(entries, ctx.cutoff, ctx.keep), data.edges)) {
+  // Real chats share one ranking for the newest-N rule; finished temporary runs have none.
+  const eligible = [...eligibleChats(entries.filter(e => !e.scratch), ctx.cutoff, ctx.keep),
+    ...eligibleChats(entries.filter(e => e.scratch), scratchCutoff, 0)]
+  for (const entry of descendantsFor(eligible, data.edges)) {
     // Do not include an estimated SQLite share in reclaimable totals.
     entry.dbEstimateBytes = totalRollouts ? Math.round(historyUsed * entry.parts[0].bytes / totalRollouts) : 0
     ctx.add(entry.category, entry)
